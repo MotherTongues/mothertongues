@@ -5,6 +5,7 @@ These are for previewing a dictionary locally and are not secure for production.
 
 import json
 import signal
+import sys
 import time
 import uuid
 from functools import partial
@@ -37,6 +38,14 @@ RELOAD_SCRIPT = """<script>
 class _Server(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        # Browsers drop connections all the time (reloads, closing tabs, the live-reload
+        # stream). On Windows that raises ConnectionAbortedError, which socketserver would
+        # otherwise print as a traceback for every request.
+        if isinstance(sys.exc_info()[1], ConnectionError):
+            return
+        super().handle_error(request, client_address)
 
 
 class NoCacheHandler(SimpleHTTPRequestHandler):
@@ -100,7 +109,7 @@ class NoCacheHandler(SimpleHTTPRequestHandler):
                 time.sleep(15)
                 self.wfile.write(b": ping\n\n")
                 self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError):
+        except ConnectionError:
             pass
 
 
