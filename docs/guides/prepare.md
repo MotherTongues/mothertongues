@@ -114,13 +114,13 @@ It's possible that you want to sort based on a form other than the `word` or dis
 }
 ```
 
-## Parsing your data
+## Building your dictionary entry (by parsing your data)
 
-Every source of data must have a configuration, which defines how the data should be parsed.
+The configuration file tells MotherTongues where to find your data, as well as how to parse your incoming data into a dictionary entry.
 
-This configuration file describes a spreadsheet (data.xlsx) dictionary resource that only has two columns where the first column includes the word in the target L1 language and the second column includes the 'definition' of that word or 'gloss' in the L2 language. The "manifest" describes how to parse the resource.
+The `resource` element points to your data file. It can be as relative path or an absolute path.
 
-```json
+```json h1_lines="10"
 {
     "manifest": {
         "file_type": "xlsx",
@@ -133,6 +133,58 @@ This configuration file describes a spreadsheet (data.xlsx) dictionary resource 
     "resource": "data.xlsx"
 }
 ```
+
+The `manifest` element of the configuration file describes your data file. 
+
+```json h1_lines="3-4"
+{
+    "manifest": {
+        "file_type": "xlsx",
+        "name": "YourData",
+        "targets": {
+            "word": "A",
+            "definition": "B",
+        }
+    },
+    "resource": "data.xlsx"
+}
+```
+There are many fields you can include under `manifest`, including:
+- `file_type`: the kind of file being imported. Supported types include `xlsx`, `csv`, `tsv`, and `psv`
+- `name`: this affects how MTD labels items when they are imported. This is not displayed to dictionary users.
+- `skip_header`: Refers to the header in your data file. It can be set to `true` or `false` 
+- `use_header`: Refers to the header in your data file. It can be set to `true` or `false`
+
+The `target` element describes how data in your file should be parsed into a dictionary entry. At its most basic level, you need a `word` and `definition`, as seen below. The letters refer the the column in the xlsx file.
+
+```json h1_lines="5-7"
+{
+    "manifest": {
+        "file_type": "xlsx",
+        "name": "YourData",
+        "targets": {
+            "word": "A",
+            "definition": "B",
+        }
+    },
+    "resource": "data.xlsx"
+}
+```
+
+You can add much more information to the `targets` node. These fields are optional. If you don't have this information, completely omit them from your config.
+- `entryID`: an identifier you use in your data
+- `source`: where your dictionary entry came from
+- `audio`: audio to be attached to the entry. See [Audio](#audio)
+- `example_sentence`: a sentence in L1
+- `example_sentence_definition`: a sentence in L2
+- `example_sentence_audio`: audio of the L1 sentence. See [Audio](#audio)
+- `example_sentence_definition_audio`: audio of the L2 sentence. 
+- `img`: see [Images](#images)
+- `video`: see [Multimedia](#multimedia)
+
+You can also add custom fields under `target`. While these will not show up on the user interface by default, they can be helpful if you'd like to add something for search, such as root-based searching. For more on indexing, visit [here](./search.md#index-changing-which-fields-get-searched).
+
+
 
 ### Optional Information
 
@@ -228,6 +280,35 @@ respectively.
                     }
                 ]
             ]
+        }
+    },
+    "resource": "data.xlsx"
+}
+```
+
+#### Mutlimedia path
+If your audio, images or video are stored in a different location, you can configure that under `manifest` using the following fields:
+- `audio_path`
+- `img_path`
+- `video_path`
+
+These can be relative paths. Or they can be requested via HTTP/HTTPS, and therefore supports websites that serve your files.
+
+```json hl_lines="6-8"
+{
+    "manifest": {
+        "file_type": "xlsx",
+        "name": "YourData",
+        "skip_header": false,
+        "audio_path": "/my/audio/files",
+        "video_path": "https://myvideohost.com/myvideos",
+        "img_path": "/imgs",
+        "targets": {
+            "word": "A",
+            "definition": "H",
+            "audio": [ ...],
+            "img": [...],
+            "video": [...],
         }
     },
     "resource": "data.xlsx"
