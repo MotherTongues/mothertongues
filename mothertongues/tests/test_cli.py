@@ -3,6 +3,7 @@ import os
 from unittest import main
 from unittest.mock import ANY, MagicMock, patch
 
+from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from mothertongues.cli import app, stop_process_tree
@@ -113,6 +114,69 @@ class CommandLineTest(BasicTestCase):
 
         self.assertEqual(result.exit_code, 1)
         self.assertIn("'data' value in your json config is empty", logs[0])
+
+    def test_export_invalid_alphabet_file(self):
+        alphabet = self.tempdir / "letters.json"
+        alphabet.write_text('["a", 1]', encoding="utf8")
+        config = self.tempdir / "config.json"
+        config.write_text(
+            '{"config": {"alphabet": "letters.json"}, "data": []}', encoding="utf8"
+        )
+        result = self.runner.invoke(app, ["export", str(config), str(self.tempdir)])
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn(str(alphabet.resolve()), result.output)
+        self.assertIn("alphabet", result.output)
+        self.assertIn("Item 2", result.output)
+        self.assertIn("valid string", result.output)
+        self.assertNotIn("Traceback", result.output)
+        self.assertIsInstance(result.exception.__cause__, ValidationError)
+        self.assertFalse((self.tempdir / "dictionary_data.json").exists())
+
+    def test_build_and_run_invalid_weights_file(self):
+        ui_dir = self.make_ui_dir()
+        weights = self.tempdir / "costs.csv"
+        config = self.tempdir / "config.json"
+        for field, value, detail in [
+            ("l1_search_config", "2", "less than or equal to 1"),
+            ("l2_search_config", "private-value", "number"),
+        ]:
+            with (
+                self.subTest(field=field),
+                patch("mothertongues.cli.UI_DIR", ui_dir),
+                patch("mothertongues.cli.serve") as serve,
+            ):
+                weights.write_text(f"a,b,{value}", encoding="utf8")
+                search = {"substitutionCostsPath": weights.name}
+                config.write_text(
+                    json.dumps({"config": {field: search}, "data": []}), encoding="utf8"
+                )
+                result = self.runner.invoke(app, ["build-and-run", str(config)])
+                self.assertEqual(result.exit_code, 1)
+                self.assertIn(str(weights.resolve()), result.output)
+                self.assertIn("weights", result.output)
+                self.assertIn(detail, result.output)
+                self.assertNotIn("private-value", result.output)
+                serve.assert_not_called()
+
+    def test_export_does_not_blame_unrelated_files(self):
+        config = self.tempdir / "config.json"
+        weights = self.tempdir / "empty.csv"
+        weights.write_text("", encoding="utf8")
+        search = {"substitutionCostsPath": weights.name}
+        for language in [
+            {"alphabet": [1]},
+            {"l1_search_config": {**search, "insertionCost": 2}},
+            {"l1_search_config": {**search, "substitutionCosts": {"a": {"b": 2}}}},
+        ]:
+            with self.subTest(language=language):
+                config.write_text(
+                    json.dumps({"config": language, "data": []}), encoding="utf8"
+                )
+                result = self.runner.invoke(
+                    app, ["export", str(config), str(self.tempdir)]
+                )
+                self.assertIsInstance(result.exception, ValidationError)
+                self.assertNotIn(weights.name, result.output)
 
     def test_build_and_run_missingUI(self):
         with patch("mothertongues.cli.UI_DIR", self.tempdir / "ui"):
