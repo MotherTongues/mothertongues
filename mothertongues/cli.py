@@ -3,6 +3,7 @@ import os
 import shutil
 import signal
 import subprocess
+from collections import defaultdict
 from pathlib import Path
 
 import nltk
@@ -10,6 +11,7 @@ import questionary
 import typer
 from loguru import logger
 from openpyxl import Workbook
+from pydantic import ValidationError
 from rich import print
 from rich.padding import Padding
 from rich.panel import Panel
@@ -32,6 +34,48 @@ app = typer.Typer(rich_markup_mode="markdown")
 UI_DIR = Path(__file__).parent / "ui"
 UI_REPO_DIR = Path(__file__).parent.parent / "mothertongues-UI"
 IS_WINDOWS = os.name == "nt"
+
+
+def _load_config(path: Path) -> MTDConfiguration:
+    raw = load_mtd_configuration(path)
+    try:
+        return MTDConfiguration(**raw)
+    except ValidationError as exc:
+        # The validators replace file references with their contents. Use the
+        # resolved paths and the first relevant error, not the raw input values.
+        for error in exc.errors(include_input=False, include_url=False):
+            loc = error["loc"]
+            if len(loc) < 2 or loc[0] != "config":
+                continue
+            field, rest = loc[1], loc[2:]
+            detail = error["msg"]
+            if field == "alphabet":
+                source = raw["config"].get("alphabet")
+                kind = "alphabet"
+                if rest and isinstance(rest[-1], int):
+                    detail = f"Item {rest[-1] + 1}: {detail}"
+            elif field in ("l1_search_config", "l2_search_config"):
+                search = raw["config"][field]
+                if not isinstance(search, dict):
+                    continue
+                # Only file-loaded costs are defaultdicts. An empty weights
+                # file leaves any inline substitutionCosts untouched.
+                if rest and (
+                    rest[0] != "substitutionCosts"
+                    or not isinstance(search.get("substitutionCosts"), defaultdict)
+                ):
+                    continue
+                source = search.get("substitutionCostsPath")
+                kind = "weights"
+                # float() includes the rejected cell in its error message.
+                if type(error.get("ctx", {}).get("error")) is ValueError:
+                    detail = "Expected two characters and a number per entry."
+            else:
+                continue
+            if isinstance(source, Path):
+                typer.echo(f"Invalid {kind} file {source}: {detail}", err=True)
+                raise SystemExit(1) from exc
+        raise
 
 
 def ensure_ui_built():
@@ -102,7 +146,7 @@ def build_and_run(
     if watch:
         watch_and_serve(language_config_path, port, UI_DIR)
         return
-    config = MTDConfiguration(**load_mtd_configuration(language_config_path))
+    config = _load_config(language_config_path)
     dictionary = MTDictionary(config)
     output = dictionary.export()
     with open(UI_DIR / "assets" / "dictionary_data.json", "w", encoding="utf8") as f:
@@ -258,7 +302,7 @@ def export(
 
     You need to export your data to create the file necessary for the UI. Read more about it here: [https://docs.mothertongues.org/](https://docs.mothertongues.org/)
     """
-    config = MTDConfiguration(**load_mtd_configuration(language_config_path))
+    config = _load_config(language_config_path)
     dictionary = MTDictionary(config)
     if not dictionary.data:
         logger.error(
